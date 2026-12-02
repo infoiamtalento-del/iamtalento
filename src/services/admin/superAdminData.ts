@@ -455,6 +455,27 @@ async function safeSelect(
 }
 
 export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
+  // Fast path: fetch all live tables in 1 single SECURITY DEFINER RPC roundtrip when available
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rpcClient = supabase as any;
+  let fastBundle: Record<string, unknown> | null = null;
+  if (typeof rpcClient?.rpc === "function") {
+    try {
+      const { data, error } = await rpcClient.rpc("admin_get_live_snapshot");
+      if (!error && data && typeof data === "object" && !Array.isArray(data) && Array.isArray((data as Record<string, unknown>).profiles)) {
+        fastBundle = data as Record<string, unknown>;
+      }
+    } catch {
+      fastBundle = null;
+    }
+  }
+
+  const pickFast = (key: string): SafeQueryResult | null => {
+    if (!fastBundle) return null;
+    const arr = fastBundle[key];
+    return Array.isArray(arr) ? { rows: arr, ok: true } : { rows: [], ok: true };
+  };
+
   const [
     adminSession,
     profilesQ,
@@ -502,54 +523,103 @@ export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
     scheduledInterviewsQ,
     notificationsQ,
     enterpriseStoreQ,
-  ] = await Promise.all([
-    checkAdminSession(),
-    safeSelect("profiles", { orderBy: "created_at", limit: 300 }),
-    safeSelect("user_roles", { limit: 1000 }),
-    safeSelect("skills", { limit: 1000 }),
-    safeSelect("certifications", { limit: 500 }),
-    safeSelect("educations", { limit: 500 }),
-    safeSelect("experiences", { limit: 500 }),
-    safeSelect("projects", { limit: 500 }),
-    safeSelect("identity_verifications", { limit: 300 }),
-    safeSelect("employers", { orderBy: "created_at", limit: 300 }),
-    safeSelect("tenant_organizations", { orderBy: "created_at", limit: 300 }),
-    safeSelect("tenant_memberships", { limit: 500 }),
-    safeSelect("employer_job_openings", { orderBy: "created_at", limit: 300 }),
-    safeSelect("job_applications", { orderBy: "applied_at", limit: 500 }),
-    safeSelect("application_stage_history", { orderBy: "created_at", limit: 1000 }),
-    safeSelect("assessments_catalog", { limit: 200 }),
-    safeSelect("question_bank", { orderBy: "created_at", limit: 200 }),
-    safeSelect("assessment_attempts", { orderBy: "started_at", limit: 500 }),
-    safeSelect("cir_reports", { orderBy: "generated_at", limit: 300 }),
-    safeSelect("verifiable_credentials", { orderBy: "issued_at", limit: 300 }),
-    safeSelect("proctoring_events", { orderBy: "created_at", limit: 1000 }),
-    safeSelect("payment_orders", { orderBy: "created_at", limit: 500 }),
-    safeSelect("employer_subscriptions", { orderBy: "created_at", limit: 300 }),
-    safeSelect("service_purchases", { orderBy: "created_at", limit: 300 }),
-    safeSelect("wallet_accounts", { limit: 300 }),
-    safeSelect("wallet_ledger_entries", { orderBy: "created_at", limit: 1000 }),
-    safeSelect("lms_courses", { orderBy: "created_at", limit: 200 }),
-    safeSelect("course_enrollments", { orderBy: "enrolled_at", limit: 500 }),
-    safeSelect("mentor_profiles", { orderBy: "created_at", limit: 200 }),
-    safeSelect("mentor_bookings", { orderBy: "created_at", limit: 500 }),
-    safeSelect("hackathons", { orderBy: "starts_at", limit: 200 }),
-    safeSelect("hackathon_registrations", { orderBy: "registered_at", limit: 500 }),
-    safeSelect("hackathon_submissions", { orderBy: "submitted_at", limit: 500 }),
-    safeSelect("event_registrations", { orderBy: "created_at", limit: 500 }),
-    safeSelect("freelance_gigs", { orderBy: "created_at", limit: 200 }),
-    safeSelect("gig_proposals", { orderBy: "created_at", limit: 500 }),
-    safeSelect("support_tickets", { orderBy: "created_at", limit: 300 }),
-    safeSelect("support_messages", { orderBy: "created_at", limit: 1000 }),
-    safeSelect("audit_log", { orderBy: "at", limit: 300 }),
-    safeSelect("platform_settings", { limit: 100 }),
-    safeSelect("coupons", { orderBy: "created_at", limit: 200 }),
-    safeSelect("coupon_redemptions", { orderBy: "created_at", limit: 500 }),
-    safeSelect("ai_interview_sessions", { orderBy: "created_at", limit: 300 }),
-    safeSelect("scheduled_interviews", { orderBy: "scheduled_at", limit: 300 }),
-    safeSelect("notifications", { orderBy: "created_at", limit: 300 }),
-    safeSelect("admin_enterprise_store", { limit: 100 }),
-  ]);
+  ] = fastBundle
+    ? [
+        await checkAdminSession(),
+        pickFast("profiles")!,
+        pickFast("user_roles")!,
+        pickFast("skills")!,
+        pickFast("certifications")!,
+        pickFast("educations")!,
+        pickFast("experiences")!,
+        pickFast("projects")!,
+        pickFast("identity_verifications")!,
+        pickFast("employers")!,
+        pickFast("tenant_organizations")!,
+        pickFast("tenant_memberships")!,
+        pickFast("employer_job_openings")!,
+        pickFast("job_applications")!,
+        pickFast("application_stage_history")!,
+        pickFast("assessments_catalog")!,
+        pickFast("question_bank")!,
+        pickFast("assessment_attempts")!,
+        pickFast("cir_reports")!,
+        pickFast("verifiable_credentials")!,
+        pickFast("proctoring_events")!,
+        pickFast("payment_orders")!,
+        pickFast("employer_subscriptions")!,
+        pickFast("service_purchases")!,
+        pickFast("wallet_accounts")!,
+        pickFast("wallet_ledger_entries")!,
+        pickFast("lms_courses")!,
+        pickFast("course_enrollments")!,
+        pickFast("mentor_profiles")!,
+        pickFast("mentor_bookings")!,
+        pickFast("hackathons")!,
+        pickFast("hackathon_registrations")!,
+        pickFast("hackathon_submissions")!,
+        pickFast("event_registrations")!,
+        pickFast("freelance_gigs")!,
+        pickFast("gig_proposals")!,
+        pickFast("support_tickets")!,
+        pickFast("support_messages")!,
+        pickFast("audit_log")!,
+        pickFast("platform_settings")!,
+        pickFast("coupons")!,
+        pickFast("coupon_redemptions")!,
+        pickFast("ai_interview_sessions")!,
+        pickFast("scheduled_interviews")!,
+        pickFast("notifications")!,
+        pickFast("admin_enterprise_store")!,
+      ]
+    : await Promise.all([
+        checkAdminSession(),
+        safeSelect("profiles", { orderBy: "created_at", limit: 300 }),
+        safeSelect("user_roles", { limit: 1000 }),
+        safeSelect("skills", { limit: 1000 }),
+        safeSelect("certifications", { limit: 500 }),
+        safeSelect("educations", { limit: 500 }),
+        safeSelect("experiences", { limit: 500 }),
+        safeSelect("projects", { limit: 500 }),
+        safeSelect("identity_verifications", { limit: 300 }),
+        safeSelect("employers", { orderBy: "created_at", limit: 300 }),
+        safeSelect("tenant_organizations", { orderBy: "created_at", limit: 300 }),
+        safeSelect("tenant_memberships", { limit: 500 }),
+        safeSelect("employer_job_openings", { orderBy: "created_at", limit: 300 }),
+        safeSelect("job_applications", { orderBy: "applied_at", limit: 500 }),
+        safeSelect("application_stage_history", { orderBy: "created_at", limit: 1000 }),
+        safeSelect("assessments_catalog", { limit: 200 }),
+        safeSelect("question_bank", { orderBy: "created_at", limit: 200 }),
+        safeSelect("assessment_attempts", { orderBy: "started_at", limit: 500 }),
+        safeSelect("cir_reports", { orderBy: "generated_at", limit: 300 }),
+        safeSelect("verifiable_credentials", { orderBy: "issued_at", limit: 300 }),
+        safeSelect("proctoring_events", { orderBy: "created_at", limit: 1000 }),
+        safeSelect("payment_orders", { orderBy: "created_at", limit: 500 }),
+        safeSelect("employer_subscriptions", { orderBy: "created_at", limit: 300 }),
+        safeSelect("service_purchases", { orderBy: "created_at", limit: 300 }),
+        safeSelect("wallet_accounts", { limit: 300 }),
+        safeSelect("wallet_ledger_entries", { orderBy: "created_at", limit: 1000 }),
+        safeSelect("lms_courses", { orderBy: "created_at", limit: 200 }),
+        safeSelect("course_enrollments", { orderBy: "enrolled_at", limit: 500 }),
+        safeSelect("mentor_profiles", { orderBy: "created_at", limit: 200 }),
+        safeSelect("mentor_bookings", { orderBy: "created_at", limit: 500 }),
+        safeSelect("hackathons", { orderBy: "starts_at", limit: 200 }),
+        safeSelect("hackathon_registrations", { orderBy: "registered_at", limit: 500 }),
+        safeSelect("hackathon_submissions", { orderBy: "submitted_at", limit: 500 }),
+        safeSelect("event_registrations", { orderBy: "created_at", limit: 500 }),
+        safeSelect("freelance_gigs", { orderBy: "created_at", limit: 200 }),
+        safeSelect("gig_proposals", { orderBy: "created_at", limit: 500 }),
+        safeSelect("support_tickets", { orderBy: "created_at", limit: 300 }),
+        safeSelect("support_messages", { orderBy: "created_at", limit: 1000 }),
+        safeSelect("audit_log", { orderBy: "at", limit: 300 }),
+        safeSelect("platform_settings", { limit: 100 }),
+        safeSelect("coupons", { orderBy: "created_at", limit: 200 }),
+        safeSelect("coupon_redemptions", { orderBy: "created_at", limit: 500 }),
+        safeSelect("ai_interview_sessions", { orderBy: "created_at", limit: 300 }),
+        safeSelect("scheduled_interviews", { orderBy: "scheduled_at", limit: 300 }),
+        safeSelect("notifications", { orderBy: "created_at", limit: 300 }),
+        safeSelect("admin_enterprise_store", { limit: 100 }),
+      ]);
 
   const liveProfiles = profilesQ.rows;
   const liveUserRoles = userRolesQ.rows;

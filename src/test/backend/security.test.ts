@@ -125,6 +125,14 @@ describe("function exposure", () => {
     "export_employer_applications", "generate_job_ai_assist", "get_competitor_job_analysis", "get_salary_benchmark",
     "list_tenant_recruiters", "mark_application_hired", "promote_job", "publish_scheduled_jobs", "renew_job",
     "schedule_job_publish", "set_application_workflow_flags",
+    // Super Admin live console & zero-setup RPCs
+    "can_access_super_admin", "is_current_user_admin", "bootstrap_first_platform_admin", "admin_grant_platform_admin",
+    "admin_get_live_snapshot", "admin_toggle_profile_archive", "admin_toggle_employer_archive",
+    "admin_toggle_candidate_suspension", "admin_verify_candidate_kyc", "admin_promote_job",
+    "admin_update_application_stage", "admin_review_assessment_attempt", "admin_refund_payment_order",
+    "admin_adjust_wallet", "admin_reply_support_ticket", "admin_upsert_platform_setting",
+    "admin_broadcast_notification", "admin_create_course", "admin_create_mentor",
+    "admin_create_hackathon", "admin_create_coupon", "admin_upsert_enterprise_store",
     // used inside RLS policies and constraints
     "is_admin", "is_owner", "is_tenant_member", "can_manage_job", "has_role", "all_http_urls", "is_client_role", "safe_date", "_jsonb_text_array",
     "generate_talento_id", "update_updated_at",
@@ -135,6 +143,14 @@ describe("function exposure", () => {
     "register_user_account", "confirm_unverified_account",
     "get_public_company",
     "record_job_view",
+    // Zero-setup Super Admin console RPCs (gated by can_access_super_admin)
+    "can_access_super_admin", "is_current_user_admin", "admin_get_live_snapshot",
+    "admin_toggle_profile_archive", "admin_toggle_employer_archive", "admin_toggle_candidate_suspension",
+    "admin_verify_candidate_kyc", "admin_review_employer", "admin_moderate_job", "admin_promote_job",
+    "admin_update_application_stage", "admin_review_assessment_attempt", "admin_refund_payment_order",
+    "admin_adjust_wallet", "admin_reply_support_ticket", "admin_upsert_platform_setting",
+    "admin_broadcast_notification", "admin_create_course", "admin_create_mentor",
+    "admin_create_hackathon", "admin_create_coupon", "admin_upsert_enterprise_store",
   ]);
 
   const callable = async (role: string) => {
