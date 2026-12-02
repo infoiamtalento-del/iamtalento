@@ -84,6 +84,7 @@ import {
   adminReplySupportTicket,
   adminUpsertPlatformSetting,
   adminSaveEnterpriseStore,
+  adminBootstrapFirstAdmin,
 } from "@/services/admin/adminService";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -297,6 +298,24 @@ const SuperAdminDashboard: React.FC = () => {
 
   useEffect(() => {
     loadSnapshot(false);
+  }, [loadSnapshot]);
+
+  // Re-fetch automatically whenever Supabase Auth finishes hydrating or switches accounts
+  useEffect(() => {
+    if (typeof supabase.auth?.onAuthStateChange !== "function") return;
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (
+        event === "INITIAL_SESSION" ||
+        event === "SIGNED_IN" ||
+        event === "SIGNED_OUT" ||
+        event === "TOKEN_REFRESHED"
+      ) {
+        void loadSnapshot(false);
+      }
+    });
+    return () => {
+      sub?.subscription?.unsubscribe?.();
+    };
   }, [loadSnapshot]);
 
   // Supabase Realtime streaming for live signups, profiles, jobs, applications, payments & tickets
@@ -1209,7 +1228,7 @@ const SuperAdminDashboard: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium text-white truncate">Super Admin</p>
                   <p className="font-mono text-[10px] text-blue-200/75 truncate">
-                    admin@talentcir.com
+                    {snapshot?.adminSession.email || "Not signed in"}
                   </p>
                 </div>
               </div>
@@ -1546,7 +1565,9 @@ const SuperAdminDashboard: React.FC = () => {
                 >
                   <div className="px-2.5 py-2 border-b border-[#111827]/[0.08] mb-1">
                     <p className="text-xs font-medium text-[#111827]">Super Admin</p>
-                    <p className="font-mono text-[11px] text-[#6b7487]">admin@talentcir.com</p>
+                    <p className="font-mono text-[11px] text-[#6b7487] truncate">
+                      {snapshot?.adminSession.email || "Not signed in"}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -1758,6 +1779,144 @@ const SuperAdminDashboard: React.FC = () => {
               </div>
             </div>
           )}
+
+          {snapshot &&
+            (!snapshot.adminSession.authenticated ||
+              !snapshot.adminSession.isAdmin ||
+              (!snapshot.adminSession.migrationApplied &&
+                snapshot.candidates.length <= 1 &&
+                snapshot.employers.length === 0)) && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#FB923C] bg-[#002C66] text-white p-4 sm:p-5 space-y-3 shadow-[0_8px_24px_rgba(0,29,68,0.12)]"
+              >
+                {!snapshot.adminSession.authenticated ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 max-w-3xl">
+                      <p className="text-sm font-medium text-white">
+                        Sign in to view live active profiles &amp; platform records
+                      </p>
+                      <p className="text-xs text-blue-100/85 leading-relaxed">
+                        PostgreSQL Row Level Security protects <code className="font-mono text-white">public.profiles</code> and <code className="font-mono text-white">public.employers</code> from unauthenticated requests. Sign in with your Supabase Admin account to load all active profiles.
+                      </p>
+                    </div>
+                    <Link
+                      to="/auth?redirect=/super-admin"
+                      className="inline-flex h-9 items-center justify-center rounded-lg bg-[#FB923C] hover:bg-[#f97316] px-4 text-xs font-semibold text-[#001F4D] transition-colors duration-150 shrink-0"
+                    >
+                      Sign in to Super Admin
+                    </Link>
+                  </div>
+                ) : !snapshot.adminSession.migrationApplied ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 max-w-3xl">
+                      <p className="text-sm font-medium text-white">
+                        One-time Supabase RLS setup needed to view all active profiles
+                      </p>
+                      <p className="text-xs text-blue-100/85 leading-relaxed">
+                        Signed in as <strong className="text-white">{snapshot.adminSession.email}</strong> (<code className="font-mono text-blue-200">{snapshot.adminSession.userId}</code>), but your Supabase project has not applied <code className="font-mono text-white">20261126100000_super_admin_live_wiring.sql</code> yet — so PostgreSQL RLS hides other users&apos; profiles. Copy the SQL below, run it once in your Supabase SQL Editor, then click Sync DB.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        className="h-9 bg-[#FB923C] hover:bg-[#f97316] text-[#001F4D] font-semibold text-xs cursor-pointer"
+                        onClick={() => {
+                          const uid = snapshot.adminSession.userId;
+                          const sql = [
+                            `-- One-time Super Admin setup: grant admin + RLS read policies across all live tables`,
+                            `alter table public.profiles add column if not exists is_archived boolean not null default false, add column if not exists is_suspended boolean not null default false;`,
+                            `alter table public.employers add column if not exists is_archived boolean not null default false;`,
+                            `insert into public.platform_admins (user_id) values ('${uid}') on conflict (user_id) do nothing;`,
+                            `do $$ declare tbl text; begin`,
+                            `  foreach tbl in array array['profiles','user_roles','skills','experiences','volunteer_experiences','educations','certifications','projects','achievements','courses','accomplishments','identity_verifications','employers','tenant_organizations','tenant_memberships','employer_job_openings','job_applications','application_stage_history','scheduled_interviews','assessment_journeys','assessment_attempts','proctoring_events','cir_reports','verifiable_credentials','ai_interview_sessions','payment_orders','employer_subscriptions','service_purchases','coupon_redemptions','wallet_accounts','wallet_ledger_entries','lms_courses','course_enrollments','mentor_profiles','mentor_slots','mentor_bookings','hackathons','hackathon_teams','hackathon_registrations','hackathon_submissions','event_registrations','freelance_gigs','gig_proposals','notifications','support_tickets','support_messages','audit_log','platform_settings'] loop`,
+                            `    if exists (select 1 from information_schema.tables where table_schema='public' and table_name=tbl) then`,
+                            `      execute format('drop policy if exists "Platform admins read %1$s" on public.%1$I', tbl);`,
+                            `      execute format('create policy "Platform admins read %1$s" on public.%1$I for select to authenticated using (public.is_admin())', tbl);`,
+                            `    end if;`,
+                            `  end loop;`,
+                            `end $$;`,
+                            `create or replace function public.is_current_user_admin() returns jsonb language plpgsql stable security definer set search_path = public as $$`,
+                            `declare _uid uuid := auth.uid(); _jwt jsonb := coalesce(auth.jwt(), '{}'::jsonb); _admin boolean := false; _any boolean := false;`,
+                            `begin select exists (select 1 from public.platform_admins) into _any; if _uid is not null then select exists (select 1 from public.platform_admins where user_id = _uid) into _admin; end if;`,
+                            `return jsonb_build_object('authenticated', _uid is not null, 'is_admin', _admin, 'has_any_admin', _any, 'user_id', _uid, 'email', _jwt ->> 'email', 'aal', coalesce(_jwt ->> 'aal', 'aal1')); end $$;`,
+                            `grant execute on function public.is_current_user_admin() to anon, authenticated;`,
+                          ].join("\n");
+                          void navigator.clipboard?.writeText(sql);
+                          toast.success("Copied SQL! Paste & Run it in Supabase SQL Editor, then click Sync DB.");
+                        }}
+                      >
+                        Copy SQL Fix for Supabase
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-9 bg-white/10 border-white/25 text-white hover:bg-white/20 text-xs cursor-pointer"
+                        onClick={() => loadSnapshot(true)}
+                      >
+                        Sync DB
+                      </Button>
+                    </div>
+                  </div>
+                ) : !snapshot.adminSession.hasAnyAdmin ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 max-w-3xl">
+                      <p className="text-sm font-medium text-white">
+                        Initialize your account as the first Super Admin
+                      </p>
+                      <p className="text-xs text-blue-100/85 leading-relaxed">
+                        Signed in as <strong className="text-white">{snapshot.adminSession.email}</strong>. No platform admins are registered in <code className="font-mono text-white">public.platform_admins</code> yet — activate your account below to unlock all active profiles and admin controls.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="h-9 bg-[#FB923C] hover:bg-[#f97316] text-[#001F4D] font-semibold text-xs cursor-pointer shrink-0"
+                      onClick={async () => {
+                        const res = await adminBootstrapFirstAdmin();
+                        if (res.persisted) {
+                          toast.success("Super Admin access activated! Loading all active profiles…");
+                          void loadSnapshot(true);
+                        } else {
+                          toast.error(res.reason || "Could not initialize Super Admin");
+                        }
+                      }}
+                    >
+                      Activate First Super Admin
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 max-w-3xl">
+                      <p className="text-sm font-medium text-white">
+                        Current account does not have Super Admin privileges
+                      </p>
+                      <p className="text-xs text-blue-100/85 leading-relaxed">
+                        Signed in as <strong className="text-white">{snapshot.adminSession.email}</strong> (<code className="font-mono text-blue-200">{snapshot.adminSession.userId}</code>), which is not in <code className="font-mono text-white">public.platform_admins</code>, so RLS hides other users&apos; active profiles. Switch to your admin account or grant this user in Supabase SQL Editor.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        className="h-9 bg-[#FB923C] hover:bg-[#f97316] text-[#001F4D] font-semibold text-xs cursor-pointer"
+                        onClick={() => {
+                          const sql = `insert into public.platform_admins (user_id) values ('${snapshot.adminSession.userId}') on conflict (user_id) do nothing;`;
+                          void navigator.clipboard?.writeText(sql);
+                          toast.success("Copied SQL! Run it in Supabase SQL Editor, then click Sync DB.");
+                        }}
+                      >
+                        Copy Grant Admin SQL
+                      </Button>
+                      <Link
+                        to="/auth?redirect=/super-admin"
+                        className="inline-flex h-9 items-center justify-center rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 px-3.5 text-xs font-medium text-white transition-colors duration-150"
+                      >
+                        Switch Account
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
           {loading || !snapshot ? (
             <div className="rounded-2xl border border-[#111827]/[0.08] bg-white p-16 text-center space-y-3">

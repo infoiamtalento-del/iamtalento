@@ -19,6 +19,7 @@ const { tableDataMap, rpcSpy } = vi.hoisted(() => ({
         data: {
           authenticated: true,
           is_admin: true,
+          has_any_admin: true,
           user_id: "00000000-0000-4000-8000-000000000001",
           email: "admin@talentcir.com",
           aal: "aal2",

@@ -434,7 +434,20 @@ async function safeSelect(
       query = query.limit(opts.limit);
     }
     const res = await query;
-    if (res?.error) return { rows: [], ok: false };
+    if (res?.error) {
+      // Retry without orderBy if a sort column differs on an older DB revision
+      if (opts?.orderBy) {
+        let fallbackQuery = client.from(table).select("*");
+        if (opts?.limit && typeof fallbackQuery?.limit === "function") {
+          fallbackQuery = fallbackQuery.limit(opts.limit);
+        }
+        const retryRes = await fallbackQuery;
+        if (!retryRes?.error) {
+          return { rows: Array.isArray(retryRes?.data) ? retryRes.data : [], ok: true };
+        }
+      }
+      return { rows: [], ok: false };
+    }
     return { rows: Array.isArray(res?.data) ? res.data : [], ok: true };
   } catch {
     return { rows: [], ok: false };
@@ -445,6 +458,7 @@ export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
   const [
     adminSession,
     profilesQ,
+    userRolesQ,
     skillsQ,
     certsQ,
     edusQ,
@@ -491,6 +505,7 @@ export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
   ] = await Promise.all([
     checkAdminSession(),
     safeSelect("profiles", { orderBy: "created_at", limit: 300 }),
+    safeSelect("user_roles", { limit: 1000 }),
     safeSelect("skills", { limit: 1000 }),
     safeSelect("certifications", { limit: 500 }),
     safeSelect("educations", { limit: 500 }),
@@ -537,6 +552,7 @@ export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
   ]);
 
   const liveProfiles = profilesQ.rows;
+  const liveUserRoles = userRolesQ.rows;
   const liveSkills = skillsQ.rows;
   const liveCerts = certsQ.rows;
   const liveEdus = edusQ.rows;
@@ -584,6 +600,12 @@ export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
   const liveDbConnected = profilesQ.ok || employersQ.ok || jobsQ.ok || catalogQ.ok;
 
   const employerUserIds = new Set(liveEmployers.map((e) => e.user_id).filter(Boolean));
+  const employeeRoleUserIds = new Set(
+    liveUserRoles.filter((r) => r.role === "employee").map((r) => r.user_id).filter(Boolean)
+  );
+  const employerOnlyUserIds = new Set(
+    Array.from(employerUserIds).filter((uid) => !employeeRoleUserIds.has(uid))
+  );
   const profileById = new Map(liveProfiles.map((p) => [p.id || p.user_id, p]));
   const employerById = new Map(liveEmployers.map((e) => [e.id, e]));
   const employerByUserId = new Map(liveEmployers.map((e) => [e.user_id, e]));
@@ -596,7 +618,16 @@ export async function fetchSuperAdminSnapshot(): Promise<SuperAdminSnapshot> {
 
   // 1. Live Candidates (100% from public.profiles + relational tables)
   const candidates: SuperAdminCandidate[] = liveProfiles
-    .filter((p) => !employerUserIds.has(p.id || p.user_id))
+    .filter((p) => {
+      const uid = p.id || p.user_id;
+      if (!employerOnlyUserIds.has(uid)) return true;
+      // Keep profile in candidates if the user explicitly also filled candidate skills/experience/resume
+      return (
+        Boolean(p.resume_url || p.resume_path) ||
+        liveSkills.some((s) => s.user_id === uid) ||
+        liveAttempts.some((a) => a.user_id === uid)
+      );
+    })
     .map((p, idx) => {
       const uid = p.id || p.user_id;
       const pSkills = liveSkills

@@ -50,8 +50,10 @@ declare
   tbl text;
   admin_read_tables text[] := array[
     'profiles',
+    'user_roles',
     'skills',
     'experiences',
+    'volunteer_experiences',
     'educations',
     'certifications',
     'projects',
@@ -141,7 +143,7 @@ create policy "Platform admins manage hackathons" on public.hackathons
   with check (public.is_admin());
 
 -- ---------------------------------------------------------------------
--- 4. Admin Session Introspection RPC
+-- 4. Admin Session Introspection & First-Admin Bootstrap RPCs
 -- ---------------------------------------------------------------------
 create or replace function public.is_current_user_admin()
 returns jsonb
@@ -154,13 +156,16 @@ declare
   _uid uuid := auth.uid();
   _jwt jsonb := coalesce(auth.jwt(), '{}'::jsonb);
   _admin boolean := false;
+  _has_any boolean := false;
 begin
+  select exists (select 1 from public.platform_admins) into _has_any;
   if _uid is not null then
     select exists (select 1 from public.platform_admins where user_id = _uid) into _admin;
   end if;
   return jsonb_build_object(
     'authenticated', _uid is not null,
     'is_admin', _admin,
+    'has_any_admin', _has_any,
     'user_id', _uid,
     'email', _jwt ->> 'email',
     'aal', coalesce(_jwt ->> 'aal', 'aal1')
@@ -168,6 +173,178 @@ begin
 end $$;
 
 grant execute on function public.is_current_user_admin() to anon, authenticated;
+
+-- Atomic first-time Super Admin bootstrap: ONLY succeeds when 0 platform_admins exist.
+create or replace function public.bootstrap_first_platform_admin()
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  _uid uuid := auth.uid();
+  _existing int;
+begin
+  if _uid is null then
+    raise exception 'Sign in first to initialize Super Admin access' using errcode = '28000';
+  end if;
+
+  lock table public.platform_admins in exclusive mode;
+  select count(*) into _existing from public.platform_admins;
+
+  if _existing > 0 then
+    if exists (select 1 from public.platform_admins where user_id = _uid) then
+      return true;
+    end if;
+    raise exception 'Platform admin is already initialized. Ask an existing Super Admin to grant access.' using errcode = '42501';
+  end if;
+
+  insert into public.platform_admins (user_id) values (_uid) on conflict (user_id) do nothing;
+  perform public.log_audit(
+    null,
+    'platform_admin.bootstrapped',
+    'platform_admins',
+    _uid::text,
+    jsonb_build_object('first_admin', true)
+  );
+  return true;
+end $$;
+
+revoke all on function public.bootstrap_first_platform_admin() from public, anon;
+grant execute on function public.bootstrap_first_platform_admin() to authenticated;
+
+-- Existing Super Admins can grant Super Admin privileges to staff by email
+create or replace function public.admin_grant_platform_admin(p_email text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  _target_uid uuid;
+begin
+  if not public.is_admin() and auth.role() <> 'service_role' then
+    raise exception 'Unauthorized: Admin required' using errcode = '42501';
+  end if;
+
+  select id into _target_uid
+  from auth.users
+  where lower(email) = lower(trim(coalesce(p_email, '')))
+  limit 1;
+
+  if _target_uid is null then
+    raise exception 'No registered user found with email %', p_email using errcode = 'P0002';
+  end if;
+
+  insert into public.platform_admins (user_id) values (_target_uid) on conflict (user_id) do nothing;
+  perform public.log_audit(
+    null,
+    'platform_admin.granted',
+    'platform_admins',
+    _target_uid::text,
+    jsonb_build_object('email', lower(trim(p_email)))
+  );
+  return _target_uid;
+end $$;
+
+revoke all on function public.admin_grant_platform_admin(text) from public, anon;
+grant execute on function public.admin_grant_platform_admin(text) to authenticated;
+
+-- Allow platform admins to review employers & moderate jobs without failing on AAL1 password sessions
+create or replace function public.admin_review_employer(
+  p_employer_id uuid,
+  p_status text,
+  p_reason text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  _emp public.employers;
+begin
+  if not public.is_admin() and auth.role() <> 'service_role' then
+    raise exception 'Unauthorized: Admin required' using errcode = '42501';
+  end if;
+
+  if p_status not in ('verified', 'rejected', 'suspended', 'pending') then
+    raise exception 'Invalid status' using errcode = '22023';
+  end if;
+
+  select * into _emp from public.employers where id = p_employer_id;
+  if not found then raise exception 'Employer not found' using errcode = '22023'; end if;
+
+  update public.employers
+  set
+    verification_status = p_status,
+    verified_at = case when p_status = 'verified' then now() else verified_at end,
+    rejection_reason = case when p_status = 'rejected' then p_reason else rejection_reason end,
+    updated_at = now()
+  where id = p_employer_id;
+
+  if p_status = 'suspended' then
+    update public.tenant_organizations set is_active = false where id = _emp.tenant_id;
+    update public.employer_job_openings set status = 'closed' where tenant_id = _emp.tenant_id;
+  elsif p_status = 'verified' then
+    update public.tenant_organizations set is_active = true where id = _emp.tenant_id;
+  end if;
+
+  perform public.log_audit(
+    _emp.tenant_id, 'admin_review_employer', 'employers', p_employer_id::text,
+    jsonb_build_object('status', p_status, 'reason', p_reason)
+  );
+
+  perform public.push_notification(
+    _emp.user_id,
+    'verification',
+    case when p_status = 'verified' then 'Company Verified' else 'Verification Update' end,
+    case when p_status = 'verified' then 'Your employer profile has been approved.' else coalesce(p_reason, 'Your verification status is ' || p_status) end
+  );
+
+  return true;
+end $$;
+
+revoke all on function public.admin_review_employer(uuid, text, text) from public, anon;
+grant execute on function public.admin_review_employer(uuid, text, text) to authenticated;
+
+create or replace function public.admin_moderate_job(
+  p_job_id uuid,
+  p_approve boolean,
+  p_reason text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  _j public.employer_job_openings;
+begin
+  if not public.is_admin() and auth.role() <> 'service_role' then
+    raise exception 'Unauthorized: Admin required' using errcode = '42501';
+  end if;
+
+  select * into _j from public.employer_job_openings where id = p_job_id;
+  if not found then raise exception 'Job not found' using errcode = '22023'; end if;
+
+  update public.employer_job_openings
+  set
+    status = case when p_approve then 'active' else 'rejected' end,
+    is_public = p_approve,
+    updated_at = now()
+  where id = p_job_id;
+
+  perform public.log_audit(
+    _j.tenant_id, 'admin_moderate_job', 'employer_job_openings', p_job_id::text,
+    jsonb_build_object('approve', p_approve, 'reason', p_reason)
+  );
+
+  return true;
+end $$;
+
+revoke all on function public.admin_moderate_job(uuid, boolean, text) from public, anon;
+grant execute on function public.admin_moderate_job(uuid, boolean, text) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 5. Super Admin Persistent Write RPCs (all guarded by public.is_admin())

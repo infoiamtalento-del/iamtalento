@@ -32,6 +32,8 @@ export interface AdminStats {
 export interface AdminSessionStatus {
   authenticated: boolean;
   isAdmin: boolean;
+  hasAnyAdmin: boolean;
+  migrationApplied: boolean;
   userId: string | null;
   email: string | null;
   aal: string;
@@ -74,6 +76,7 @@ async function callAdminRpc<T = boolean>(
 }
 
 export async function checkAdminSession(): Promise<AdminSessionStatus> {
+  let migrationApplied = true;
   try {
     if (typeof rpcClient?.rpc === "function") {
       const { data, error } = await rpcClient.rpc("is_current_user_admin");
@@ -81,9 +84,29 @@ export async function checkAdminSession(): Promise<AdminSessionStatus> {
         return {
           authenticated: Boolean(data.authenticated),
           isAdmin: Boolean(data.is_admin),
+          hasAnyAdmin: data.has_any_admin === undefined ? Boolean(data.is_admin) : Boolean(data.has_any_admin),
+          migrationApplied: true,
           userId: typeof data.user_id === "string" ? data.user_id : null,
           email: typeof data.email === "string" ? data.email : null,
           aal: typeof data.aal === "string" ? data.aal : "aal1",
+        };
+      }
+      if (error) {
+        migrationApplied = false;
+      }
+
+      // Fallback to get_my_context() if migration 20261126100000 hasn't been applied yet
+      const ctxRes = await rpcClient.rpc("get_my_context");
+      if (!ctxRes?.error && ctxRes?.data && typeof ctxRes.data === "object") {
+        const ctx = ctxRes.data;
+        return {
+          authenticated: Boolean(ctx.authenticated),
+          isAdmin: Boolean(ctx.is_admin),
+          hasAnyAdmin: Boolean(ctx.is_admin),
+          migrationApplied,
+          userId: typeof ctx.user_id === "string" ? ctx.user_id : null,
+          email: typeof ctx.email === "string" ? ctx.email : null,
+          aal: typeof ctx.aal === "string" ? ctx.aal : "aal1",
         };
       }
     }
@@ -93,6 +116,8 @@ export async function checkAdminSession(): Promise<AdminSessionStatus> {
       return {
         authenticated: Boolean(user),
         isAdmin: false,
+        hasAnyAdmin: false,
+        migrationApplied,
         userId: user?.id ?? null,
         email: user?.email ?? null,
         aal: "aal1",
@@ -104,10 +129,22 @@ export async function checkAdminSession(): Promise<AdminSessionStatus> {
   return {
     authenticated: false,
     isAdmin: false,
+    hasAnyAdmin: true,
+    migrationApplied: true,
     userId: null,
     email: null,
     aal: "aal1",
   };
+}
+
+export async function adminBootstrapFirstAdmin(): Promise<AdminWriteResult<boolean>> {
+  return callAdminRpc<boolean>("bootstrap_first_platform_admin");
+}
+
+export async function adminGrantPlatformAdmin(email: string): Promise<AdminWriteResult<string>> {
+  return callAdminRpc<string>("admin_grant_platform_admin", {
+    p_email: email.trim().toLowerCase(),
+  });
 }
 
 export async function adminListEmployers(
