@@ -62,6 +62,7 @@ import { ProEmployerNotifications } from "@/components/pro/ProEmployerNotificati
 import { ProEmployerMyAccount } from "@/components/pro/ProEmployerMyAccount";
 import { ProEmployeeMyAccount } from "@/components/pro/ProEmployeeMyAccount";
 import { ProEmployerDemoServices } from "@/components/pro/ProEmployerDemoServices";
+import { ProEmployerCommercialBilling } from "@/components/pro/ProEmployerCommercialBilling";
 import { ProEmployerCommandCentre, type CommandCentreView } from "@/components/pro/ProEmployerCommandCentre";
 import { ProEmployerCandidateDetail } from "@/components/pro/ProEmployerCandidateDetail";
 import { Button } from "@/components/ui/button";
@@ -1473,8 +1474,12 @@ const TalentoPro: React.FC = () => {
                 />
               )}
 
-            {(["employer-assessments", "advertise", "subscription", "corporate-learning"].includes(effectiveView) ||
-              (effectiveView === "payment-history" && currentRole === "employer")) && (
+            {liveEmployer && (effectiveView === "payment-history" || effectiveView === "subscription") && (
+              <ProEmployerCommercialBilling onToast={addToast} />
+            )}
+
+            {(["employer-assessments", "advertise", "corporate-learning"].includes(effectiveView) ||
+              (!liveEmployer && (effectiveView === "subscription" || (effectiveView === "payment-history" && currentRole === "employer")))) && (
               <ProEmployerDemoServices
                 view={effectiveView}
                 user={currentUser}

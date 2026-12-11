@@ -52,8 +52,8 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({
     }
   }
 
-  // MFA check
-  if (requireAal2 && aal !== "aal2" && !isAdmin) {
+  // MFA check (admins are never exempted from AAL2 when requireAal2 is set)
+  if (requireAal2 && aal !== "aal2") {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-background">
         <div className="max-w-md w-full p-6 border border-border rounded-2xl bg-card text-center space-y-4">

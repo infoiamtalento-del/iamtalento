@@ -133,6 +133,18 @@ describe("function exposure", () => {
     "admin_adjust_wallet", "admin_reply_support_ticket", "admin_upsert_platform_setting",
     "admin_broadcast_notification", "admin_create_course", "admin_create_mentor",
     "admin_create_hackathon", "admin_create_coupon", "admin_upsert_enterprise_store",
+    // B2B Commercial Engine & Multi-Tenant Scoped RBAC RPCs (Phases 1-4)
+    "has_platform_permission", "has_tenant_scoped_permission", "resolve_active_tenant", "assign_member_scoped_role",
+    "start_support_preview_session",
+    "admin_upsert_usage_meter", "admin_upsert_commercial_feature", "admin_create_pricing_product", "admin_create_product_version",
+    "admin_upsert_rate_card", "admin_replace_pricing_tiers", "admin_validate_product_version", "admin_simulate_product_version",
+    "admin_request_commercial_approval", "admin_decide_commercial_approval", "admin_publish_product_version", "get_published_catalog",
+    "get_usage_credit_balance", "admin_grant_usage_credits", "admin_create_tenant_feature_override", "resolve_tenant_entitlement",
+    "reserve_tenant_quota", "commit_tenant_quota", "release_tenant_quota", "record_usage_event", "get_tenant_usage_summary",
+    "admin_create_tenant_contract", "admin_activate_tenant_contract", "create_commercial_subscription", "attach_subscription_item",
+    "transition_subscription_status", "generate_commercial_invoice_preview", "finalize_commercial_invoice",
+    "create_commercial_checkout_order", "apply_payment_order_to_invoice", "issue_commercial_credit_note",
+    "ingest_billing_webhook", "mark_billing_webhook_status", "get_tenant_commercial_overview", "admin_get_commercial_control_snapshot",
     // used inside RLS policies and constraints
     "is_admin", "is_owner", "is_tenant_member", "can_manage_job", "has_role", "all_http_urls", "is_client_role", "safe_date", "_jsonb_text_array",
     "generate_talento_id", "update_updated_at",
@@ -151,6 +163,8 @@ describe("function exposure", () => {
     "admin_adjust_wallet", "admin_reply_support_ticket", "admin_upsert_platform_setting",
     "admin_broadcast_notification", "admin_create_course", "admin_create_mentor",
     "admin_create_hackathon", "admin_create_coupon", "admin_upsert_enterprise_store",
+    // Public published commercial catalog + zero-setup control plane read (locked once platform_admins populated)
+    "get_published_catalog", "admin_get_commercial_control_snapshot",
   ]);
 
   const callable = async (role: string) => {

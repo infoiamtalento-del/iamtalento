@@ -3,12 +3,27 @@ import { getAiClient } from "../_shared/ai.ts";
 import { handleCors } from "../_shared/cors.ts";
 import { json, serverError } from "../_shared/http.ts";
 
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 Deno.serve(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const workerSecret = Deno.env.get("EMBED_WORKER_SECRET") ?? supabaseServiceKey;
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+
+  if (!workerSecret || !safeEqual(token, workerSecret)) {
+    return json({ error: "Unauthorized worker invocation" }, 401, req);
+  }
+
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
   const ai = getAiClient();
 

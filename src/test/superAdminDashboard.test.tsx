@@ -311,11 +311,13 @@ describe("SuperAdminDashboard (100% Live Launch-Ready)", () => {
     });
     expect(screen.getByText("Apex Live Systems")).toBeInTheDocument();
 
-    // Navigate to All Users & test Admin Impersonation
+    // Navigate to All Users & test Audited Read-Only Support Preview
     fireEvent.click(screen.getByRole("button", { name: /All Users/i }));
-    const impersonateBtns = screen.getAllByRole("button", { name: /Impersonate/i });
-    fireEvent.click(impersonateBtns[0]);
-    expect(screen.getByText(/Impersonation session active:/i)).toBeInTheDocument();
+    const previewBtns = screen.getAllByRole("button", { name: /^Preview$/i });
+    fireEvent.click(previewBtns[0]);
+    await waitFor(() => {
+      expect(screen.getByText(/Impersonation session active:/i)).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByRole("button", { name: /Exit impersonation/i }));
 
     tableDataMap.clear();

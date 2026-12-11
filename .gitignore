@@ -3,9 +3,10 @@
 .env.*
 !.env.example
 
-# Supabase Local Cache
+# Supabase Local Cache & Backups (contain live user PII)
 supabase/.temp
 supabase/.branches
+supabase/backups/
 
 # Logs
 logs

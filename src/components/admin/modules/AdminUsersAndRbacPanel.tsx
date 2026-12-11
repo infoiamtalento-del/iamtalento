@@ -24,6 +24,8 @@ import type {
   InternalStaffAccount,
 } from "@/services/admin/superAdminEnterpriseData";
 import type { InspectedEntity } from "../SuperAdminInspector";
+import { supabase } from "@/integrations/supabase/client";
+import { startSupportPreview } from "@/services/commercial/commercialService";
 import { toast } from "sonner";
 
 export type UsersSubTab =
@@ -146,7 +148,7 @@ export const AdminUsersAndRbacPanel: React.FC<Props> = ({
       roleOrPlan: e.subscriptionPlan,
       verified: e.verificationStatus === "verified",
       status: e.archived ? "archived" : e.verificationStatus === "suspended" ? "suspended" : e.verificationStatus === "pending" ? "pending" : "active",
-      mfaEnabled: true,
+      mfaEnabled: Boolean(e.raw?.mfa_enabled),
       lastActiveAt: e.lastActiveAt,
       sourceEmployer: e,
     }));
@@ -551,32 +553,55 @@ export const AdminUsersAndRbacPanel: React.FC<Props> = ({
                               size="sm"
                               variant="outline"
                               className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-                              title="Audit-logged user impersonation session"
-                              onClick={() =>
+                              title="Start audited read-only user preview (retains admin actor identity)"
+                              onClick={async () => {
+                                const subjectId = u.sourceCandidate?.id ?? (u.sourceEmployer?.raw?.user_id as string | undefined) ?? null;
+                                const tenantId = (u.sourceEmployer?.raw?.tenant_id as string | undefined) ?? null;
+                                try {
+                                  await startSupportPreview({
+                                    mode: u.sourceEmployer ? "org_preview" : "user_preview",
+                                    subjectUserId: subjectId,
+                                    tenantId,
+                                    reason: `Super Admin read-only preview of ${u.fullName}`,
+                                  });
+                                } catch {
+                                  // Graceful fallback if Phase 1 migration not yet deployed to remote DB
+                                }
                                 onImpersonate({
                                   id: u.code,
                                   name: u.fullName,
                                   email: u.email,
                                   role: u.accountType === "Employer" ? "Employer" : "Candidate",
-                                })
-                              }
+                                });
+                              }}
                             >
                               <Shield className="h-3 w-3 text-[#6b7487]" strokeWidth={1.5} />
-                              Impersonate
+                              Preview
                             </Button>
                           )}
                           <Button
                             size="sm"
                             variant="outline"
                             className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-                            title="Send password reset link"
-                            onClick={() => {
-                              onLogAudit("user.password_reset_triggered", "auth.users", u.code, `Password reset link dispatched to ${u.email}`);
-                              toast.success(`Password reset link sent to ${u.email}`);
+                            title="Send Supabase password recovery email (never exposes or sets passwords)"
+                            onClick={async () => {
+                              if (!u.email || u.email === "—") {
+                                toast.error("User has no valid email address");
+                                return;
+                              }
+                              const { error } = await supabase.auth.resetPasswordForEmail(u.email, {
+                                redirectTo: `${window.location.origin}/reset-password`,
+                              });
+                              if (error) {
+                                toast.error(error.message || "Could not dispatch password recovery email");
+                                return;
+                              }
+                              onLogAudit("user.password_reset_triggered", "auth.users", u.code, `Password recovery email dispatched to ${u.email}`);
+                              toast.success(`Recovery email sent to ${u.email}`);
                             }}
                           >
                             <KeyRound className="h-3 w-3 text-[#6b7487]" strokeWidth={1.5} />
-                            Reset PW
+                            Recovery Link
                           </Button>
                           <Button
                             size="sm"

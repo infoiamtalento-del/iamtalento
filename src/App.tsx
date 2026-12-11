@@ -177,7 +177,9 @@ const AnimatedRoutes = () => {
           <Route path="/u/:slug" element={<PageTransition><PublicPortfolio /></PageTransition>} />
           <Route path="/company/:slug" element={<PageTransition><PublicCompany /></PageTransition>} />
           <Route path="/super-admin" element={<PageTransition><SuperAdminDashboard /></PageTransition>} />
+          <Route path="/super-admin/*" element={<PageTransition><SuperAdminDashboard /></PageTransition>} />
           <Route path="/admin" element={<PageTransition><SuperAdminDashboard /></PageTransition>} />
+          <Route path="/admin/*" element={<PageTransition><SuperAdminDashboard /></PageTransition>} />
           <Route path="*" element={<PageTransition><NotFound /></PageTransition>} />
         </Routes>
       </Suspense>

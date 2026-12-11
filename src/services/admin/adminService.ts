@@ -169,28 +169,11 @@ export async function adminReviewEmployer(
   if (!isUuid(employerId)) {
     return { persisted: false, reason: "Platform showcase record (not a live DB UUID)" };
   }
-  const primary = await callAdminRpc<boolean>("admin_review_employer", {
+  return callAdminRpc<boolean>("admin_review_employer", {
     p_employer_id: employerId,
     p_status: status,
     p_reason: reason || null,
   });
-  if (primary.persisted) return primary;
-
-  // Fallback direct update if admin is authenticated without AAL2 MFA enrolled yet
-  try {
-    const { error } = await rpcClient
-      .from("employers")
-      .update({
-        verification_status: status,
-        verified_at: status === "verified" ? new Date().toISOString() : undefined,
-        rejection_reason: status === "rejected" ? reason || null : undefined,
-      })
-      .eq("id", employerId);
-    if (!error) return { persisted: true, data: true };
-  } catch {
-    // ignore fallback error
-  }
-  return primary;
 }
 
 export async function adminSuspendUser(userId: string, reason: string): Promise<AdminWriteResult<boolean>> {
@@ -219,26 +202,11 @@ export async function adminModerateJob(
   if (!isUuid(jobId)) {
     return { persisted: false, reason: "Platform showcase record" };
   }
-  const primary = await callAdminRpc<boolean>("admin_moderate_job", {
+  return callAdminRpc<boolean>("admin_moderate_job", {
     p_job_id: jobId,
     p_approve: approve,
     p_reason: reason || null,
   });
-  if (primary.persisted) return primary;
-
-  try {
-    const { error } = await rpcClient
-      .from("employer_job_openings")
-      .update({
-        status: approve ? "active" : "rejected",
-        is_public: approve,
-      })
-      .eq("id", jobId);
-    if (!error) return { persisted: true, data: true };
-  } catch {
-    // ignore fallback error
-  }
-  return primary;
 }
 
 export async function adminGetStats(): Promise<AdminStats> {

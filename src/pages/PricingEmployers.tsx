@@ -93,8 +93,15 @@ const PlansSection = () => (
                   </li>
                 ))}
               </ul>
-              <Button className={`w-full gap-2 text-sm font-semibold rounded-xl h-10 ${p.popular ? "shadow-md" : ""}`} variant={p.popular ? "default" : "outline"} size="sm">
-                {p.cta} <ArrowRight className="h-3.5 w-3.5" />
+              <Button
+                asChild
+                className={`w-full gap-2 text-sm font-semibold rounded-xl h-10 ${p.popular ? "shadow-md" : ""}`}
+                variant={p.popular ? "default" : "outline"}
+                size="sm"
+              >
+                <Link to={p.cta === "Contact sales" ? "/contact" : "/auth?mode=signup&role=employer"}>
+                  {p.cta} <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
               </Button>
             </motion.div>
           );

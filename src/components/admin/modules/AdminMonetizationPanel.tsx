@@ -13,6 +13,7 @@ import type {
   QuestionBankItem,
 } from "@/services/admin/superAdminEnterpriseData";
 import { adminCreateCoupon } from "@/services/admin/adminService";
+import { AdminCommercialControlPlane } from "./AdminCommercialControlPlane";
 import { toast } from "sonner";
 
 export type MonetizationOrConfigMode =
@@ -40,13 +41,13 @@ export const AdminMonetizationPanel: React.FC<Props> = ({
   onRefundTransaction,
   onLogAudit,
 }) => {
-  const [subTab, setSubTab] = useState<"plans" | "coupons" | "renewals">("plans");
+  const [subTab, setSubTab] = useState<"commercial" | "plans" | "coupons" | "renewals">("commercial");
   const [finTab, setFinTab] = useState<"payouts" | "gst" | "refunds" | "commissions">("payouts");
   const [cirTab, setCirTab] = useState<"weights" | "question-bank">("weights");
 
   useEffect(() => {
     if (!initialSubTab) return;
-    if (mode === "subscriptions" && (initialSubTab === "plans" || initialSubTab === "coupons" || initialSubTab === "renewals")) {
+    if (mode === "subscriptions" && (initialSubTab === "commercial" || initialSubTab === "plans" || initialSubTab === "coupons" || initialSubTab === "renewals")) {
       setSubTab(initialSubTab);
     } else if (mode === "finance-ops" && (initialSubTab === "payouts" || initialSubTab === "gst" || initialSubTab === "refunds" || initialSubTab === "commissions")) {
       setFinTab(initialSubTab);
@@ -146,10 +147,11 @@ export const AdminMonetizationPanel: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg border border-[#111827]/[0.08] bg-[#f5f7fa] p-1">
+          <div className="inline-flex flex-wrap rounded-lg border border-[#111827]/[0.08] bg-[#f5f7fa] p-1">
             {(
               [
-                { id: "plans", label: `All plans (${enterprise.plans.length})` },
+                { id: "commercial", label: "Commercial Control Plane & Pricing Studio" },
+                { id: "plans", label: `Legacy SKUs (${enterprise.plans.length})` },
                 { id: "coupons", label: `Coupons & discounts (${enterprise.coupons.length})` },
                 { id: "renewals", label: "Active subscriptions & renewals" },
               ] as const
@@ -173,6 +175,10 @@ export const AdminMonetizationPanel: React.FC<Props> = ({
             Create plan
           </Button>
         </div>
+
+        {subTab === "commercial" && (
+          <AdminCommercialControlPlane onLogAudit={onLogAudit} />
+        )}
 
         {showNewPlan && (
           <form onSubmit={handleAddPlan} className="rounded-xl border border-[#002C66]/20 bg-[#f5f7fa] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">

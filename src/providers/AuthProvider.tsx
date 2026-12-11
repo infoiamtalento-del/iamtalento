@@ -10,6 +10,18 @@ export interface EmployerContext {
   official_email: string;
   verification_status: string;
   verified_domain?: string | null;
+  tenant_id?: string | null;
+}
+
+export interface TenantMembershipContext {
+  id: string;
+  name?: string;
+  slug?: string;
+  role: string;
+  plan?: string;
+  tier?: string;
+  is_active?: boolean;
+  permissions?: string[];
 }
 
 export interface UserContext {
@@ -22,7 +34,8 @@ export interface UserContext {
   is_admin: boolean;
   aal: "aal1" | "aal2";
   employer: EmployerContext | null;
-  tenant: { id: string; role: string } | null;
+  tenant: TenantMembershipContext | null;
+  memberships?: TenantMembershipContext[];
   profile_completion: number;
   onboarding_completed: boolean;
   full_name: string;
@@ -43,6 +56,9 @@ export interface AuthState {
   aal: "aal1" | "aal2";
   isAdmin: boolean;
   isDemo: boolean;
+  activeTenant: TenantMembershipContext | null;
+  memberships: TenantMembershipContext[];
+  setActiveTenantId: (tenantId: string) => void;
   refresh: () => Promise<void>;
   signOut: (options?: { scope?: "global" | "local" | "others" }) => Promise<void>;
 }
@@ -54,6 +70,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [ctx, setCtx] = useState<UserContext | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem("tcir_active_tenant_id");
+    } catch {
+      return null;
+    }
+  });
+
+  const setActiveTenantId = useCallback((tenantId: string) => {
+    setSelectedTenantId(tenantId);
+    try {
+      localStorage.setItem("tcir_active_tenant_id", tenantId);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const fetchContext = useCallback(async () => {
     try {
@@ -146,6 +178,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const aal = ctx?.aal ?? "aal1";
   const isAdmin = ctx?.is_admin ?? false;
+  const memberships = useMemo<TenantMembershipContext[]>(() => {
+    if (Array.isArray(ctx?.memberships) && ctx.memberships.length > 0) return ctx.memberships;
+    return ctx?.tenant ? [ctx.tenant] : [];
+  }, [ctx]);
+
+  const activeTenant = useMemo<TenantMembershipContext | null>(() => {
+    if (selectedTenantId) {
+      const matched = memberships.find((m) => m.id === selectedTenantId);
+      if (matched) return matched;
+    }
+    return memberships[0] ?? ctx?.tenant ?? null;
+  }, [memberships, selectedTenantId, ctx]);
 
   const value = useMemo<AuthState>(
     () => ({
@@ -158,10 +202,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       aal,
       isAdmin,
       isDemo,
+      activeTenant,
+      memberships,
+      setActiveTenantId,
       refresh,
       signOut,
     }),
-    [user, session, ctx, loading, role, emailVerified, aal, isAdmin, isDemo, refresh, signOut]
+    [user, session, ctx, loading, role, emailVerified, aal, isAdmin, isDemo, activeTenant, memberships, setActiveTenantId, refresh, signOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
